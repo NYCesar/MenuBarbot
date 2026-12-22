@@ -186,8 +186,14 @@ echo "       Config generated OK"
 
 echo "[3/8] Compiling universal binary (arm64 + x86_64)..."
 
+# Swift 5 mode is pinned on purpose. In Swift 6 mode the WebKit delegate methods
+# no longer match Apple's declarations, and the optional ones would just never be
+# called: a compiler warning, then links and downloads that quietly misbehave.
+# The module name would otherwise come from APP_NAME, which can contain
+# characters Swift doesn't accept there.
 for arch in arm64 x86_64; do
-    swiftc -framework Cocoa -framework WebKit \
+    swiftc -swift-version 5 -module-name MenuBarBot \
+        -framework Cocoa -framework WebKit \
         -O \
         -target "${arch}-apple-macos${MIN_MACOS_VERSION}" \
         -o "${BUILD_DIR}/${APP_NAME}_${arch}" \

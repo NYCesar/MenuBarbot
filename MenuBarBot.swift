@@ -532,7 +532,17 @@ class BotViewController: NSViewController, WKNavigationDelegate, WKUIDelegate, W
 
 // MARK: - Main
 
-let app = NSApplication.shared
-let delegate = AppDelegate()
-app.delegate = delegate
-app.run()
+// Swift only allows top-level code in a multi-file build if the file is called
+// main.swift, and this one is always compiled alongside Config.swift.
+@main
+@MainActor
+enum MenuBarBotApp {
+    // NSApplication only keeps a weak reference to its delegate
+    private static let delegate = AppDelegate()
+
+    static func main() {
+        let app = NSApplication.shared
+        app.delegate = delegate
+        app.run()
+    }
+}
