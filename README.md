@@ -14,6 +14,7 @@ Works with **Zapier Chatbots**, **Botpress**, **Tidio**, **Intercom**, **Drift**
 - "New Conversation" clears all session data for a fresh start
 - External links open in your default browser
 - Files the bot serves download to `~/Downloads` and get revealed in Finder
+- Attaching files, copy and paste shortcuts, and the page's own dialogs work like they do in a browser
 - Follows light/dark mode, including live switches
 - Universal binary (Apple Silicon + Intel)
 - Auto-starts at login via LaunchAgent
@@ -85,6 +86,7 @@ All configuration lives in `config.sh`. Edit once, and the build script, uninsta
 | `POPOVER_HEIGHT` | Popover height in pixels | `640` |
 | `MIN_MACOS_VERSION` | Minimum macOS version (14 = Sonoma) | `14` |
 | `PERSISTENT_SESSION` | Keep cookies and local storage between launches | `false` |
+| `EXTRA_URL_SCHEMES` | Links to other apps that the bot may open, separated by spaces | empty |
 | `SIGNING_IDENTITY` | Developer ID Application identity for the .app | empty (unsigned) |
 | `INSTALLER_IDENTITY` | Developer ID Installer identity for the .pkg | empty (unsigned) |
 
@@ -93,6 +95,14 @@ All configuration lives in `config.sh`. Edit once, and the build script, uninsta
 By default the web view uses an in-memory data store. Nothing touches disk and every launch starts clean, which is the right default for a shared or kiosk Mac.
 
 The tradeoff: if your bot sits behind SSO, users re-authenticate on every launch. Set `PERSISTENT_SESSION=true` to keep the session. "New Conversation" wipes everything either way.
+
+### A note on links to other apps
+
+Web, `mailto:` and `tel:` links always work. Links that open some other app are ignored unless you list them, so a page can't launch things on its own. If your bot points people to Jamf Self Service or a Slack channel, for example:
+
+```bash
+EXTRA_URL_SCHEMES="jamfselfservice slack"
+```
 
 ### A note on `BOT_URL` and HTTPS
 

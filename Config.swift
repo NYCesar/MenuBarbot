@@ -35,4 +35,8 @@ enum Config {
     /// sits behind SSO and you don't want users signing in every launch.
     /// "New Conversation" clears the store either way.
     static let persistentSession = false
+
+    /// Extra link types the bot may open in other apps, on top of http, https,
+    /// mailto and tel. Set via EXTRA_URL_SCHEMES in config.sh.
+    static let extraURLSchemes: Set<String> = []
 }

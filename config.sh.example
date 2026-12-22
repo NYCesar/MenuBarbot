@@ -56,6 +56,14 @@ MIN_MACOS_VERSION="14"
 # everything either way.
 PERSISTENT_SESSION=false
 
+# Other kinds of links the bot may open, separated by spaces.
+#
+# Web, mailto: and tel: links always work. Links that open an app are ignored
+# unless you list them here, so a page can't launch things on its own. For
+# example, if your bot sends people to Jamf Self Service or a Slack channel:
+#     EXTRA_URL_SCHEMES="jamfselfservice slack"
+EXTRA_URL_SCHEMES=""
+
 # --- Code signing (recommended for production) -------------------------------
 #
 # Leave both empty for an unsigned build. Unsigned apps install and run, but

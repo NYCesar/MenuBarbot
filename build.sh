@@ -117,6 +117,22 @@ case "$(printf '%s' "${PERSISTENT_SESSION}" | tr '[:upper:]' '[:lower:]')" in
         ;;
 esac
 
+EXTRA_URL_SCHEMES="$(printf '%s' "${EXTRA_URL_SCHEMES:-}" | tr '[:upper:]' '[:lower:]')"
+if [[ "${EXTRA_URL_SCHEMES}" == *[!a-z0-9+.\ -]* ]]; then
+    echo "ERROR: EXTRA_URL_SCHEMES takes names separated by spaces, without the ://"
+    echo "       For example: EXTRA_URL_SCHEMES=\"jamfselfservice slack\""
+    exit 1
+fi
+SWIFT_SCHEMES=""
+for scheme in ${EXTRA_URL_SCHEMES}; do
+    if [[ "${scheme}" == "file" ]]; then
+        echo "ERROR: EXTRA_URL_SCHEMES can't include 'file'. It would let the page open"
+        echo "       anything on the user's disk, apps included."
+        exit 1
+    fi
+    SWIFT_SCHEMES="${SWIFT_SCHEMES}${SWIFT_SCHEMES:+, }\"${scheme}\""
+done
+
 INSTALL_PATH="/Applications"
 BUILD_DIR="${SCRIPT_DIR}/build"
 PAYLOAD_DIR="${BUILD_DIR}/payload"
@@ -177,6 +193,7 @@ enum Config {
     static let popoverWidth: CGFloat = ${POPOVER_WIDTH}
     static let popoverHeight: CGFloat = ${POPOVER_HEIGHT}
     static let persistentSession = ${SWIFT_PERSISTENT}
+    static let extraURLSchemes: Set<String> = [${SWIFT_SCHEMES}]
 }
 CONFIGSWIFT
 
