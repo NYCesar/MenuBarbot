@@ -74,22 +74,38 @@ for var in BOT_URL APP_DISPLAY_NAME APP_NAME APP_IDENTIFIER APP_VERSION; do
         echo "ERROR: ${var} is not set in config.sh"
         exit 1
     fi
-    # A newline would break the generated Swift literal and the plist.
-    if [[ "${!var}" == *$'\n'* ]]; then
-        echo "ERROR: ${var} in config.sh must not contain a newline"
+done
+
+# A line break or other control character would break the generated Swift
+# literals and plists.
+for var in BOT_URL APP_DISPLAY_NAME APP_NAME APP_IDENTIFIER APP_VERSION APP_COPYRIGHT; do
+    if [[ "${!var:-}" == *[[:cntrl:]]* ]]; then
+        echo "ERROR: ${var} in config.sh must be a single line of plain text"
         exit 1
     fi
 done
+
+# Without a scheme the app builds fine and then can't load anything.
+URL_PATTERN='^[Hh][Tt][Tt][Pp][Ss]?://[^/?#[:space:]]+[^[:space:]]*$'
+if [[ ! "${BOT_URL}" =~ ${URL_PATTERN} ]]; then
+    echo "ERROR: BOT_URL must be a full http:// or https:// address with no spaces"
+    echo "       (got '${BOT_URL}')"
+    exit 1
+fi
 
 if [[ "${BOT_URL}" == *"example.com"* ]]; then
     echo "ERROR: You need to set BOT_URL in config.sh to your actual chatbot URL."
     exit 1
 fi
 
-if [[ "${APP_NAME}" == *" "* ]]; then
-    echo "ERROR: APP_NAME must not contain spaces (it is the binary and process name)."
-    exit 1
-fi
+# These end up in file paths and in install scripts that run as root.
+for var in APP_NAME APP_IDENTIFIER APP_VERSION; do
+    if [[ ! "${!var}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+        echo "ERROR: ${var} can only use letters, digits, dots, dashes and underscores"
+        echo "       (got '${!var}'). Use APP_DISPLAY_NAME for the name people see."
+        exit 1
+    fi
+done
 
 # --- Defaults for optional values -------------------------------------------
 
@@ -117,6 +133,22 @@ case "$(printf '%s' "${PERSISTENT_SESSION}" | tr '[:upper:]' '[:lower:]')" in
         ;;
 esac
 
+EXTRA_URL_SCHEMES="$(printf '%s' "${EXTRA_URL_SCHEMES:-}" | tr '[:upper:]' '[:lower:]')"
+if [[ "${EXTRA_URL_SCHEMES}" == *[!a-z0-9+.\ -]* ]]; then
+    echo "ERROR: EXTRA_URL_SCHEMES takes names separated by spaces, without the ://"
+    echo "       For example: EXTRA_URL_SCHEMES=\"jamfselfservice slack\""
+    exit 1
+fi
+SWIFT_SCHEMES=""
+for scheme in ${EXTRA_URL_SCHEMES}; do
+    if [[ "${scheme}" == "file" ]]; then
+        echo "ERROR: EXTRA_URL_SCHEMES can't include 'file'. It would let the page open"
+        echo "       anything on the user's disk, apps included."
+        exit 1
+    fi
+    SWIFT_SCHEMES="${SWIFT_SCHEMES}${SWIFT_SCHEMES:+, }\"${scheme}\""
+done
+
 INSTALL_PATH="/Applications"
 BUILD_DIR="${SCRIPT_DIR}/build"
 PAYLOAD_DIR="${BUILD_DIR}/payload"
@@ -128,6 +160,7 @@ LAUNCH_AGENT_LABEL="${APP_IDENTIFIER}.launcher"
 LAUNCH_AGENT_DIR="${PAYLOAD_DIR}/Library/LaunchAgents"
 LAUNCH_AGENT_PLIST="${LAUNCH_AGENT_DIR}/${LAUNCH_AGENT_LABEL}.plist"
 
+COMPONENT_PLIST="${BUILD_DIR}/component.plist"
 PKG_OUTPUT="${BUILD_DIR}/${APP_NAME}-${APP_VERSION}.pkg"
 
 echo "============================================"
@@ -177,6 +210,7 @@ enum Config {
     static let popoverWidth: CGFloat = ${POPOVER_WIDTH}
     static let popoverHeight: CGFloat = ${POPOVER_HEIGHT}
     static let persistentSession = ${SWIFT_PERSISTENT}
+    static let extraURLSchemes: Set<String> = [${SWIFT_SCHEMES}]
 }
 CONFIGSWIFT
 
@@ -186,8 +220,14 @@ echo "       Config generated OK"
 
 echo "[3/8] Compiling universal binary (arm64 + x86_64)..."
 
+# Swift 5 mode is pinned on purpose. In Swift 6 mode the WebKit delegate methods
+# no longer match Apple's declarations, and the optional ones would just never be
+# called: a compiler warning, then links and downloads that quietly misbehave.
+# The module name would otherwise come from APP_NAME, which can contain
+# characters Swift doesn't accept there.
 for arch in arm64 x86_64; do
-    swiftc -framework Cocoa -framework WebKit \
+    swiftc -swift-version 5 -module-name MenuBarBot \
+        -framework Cocoa -framework WebKit \
         -O \
         -target "${arch}-apple-macos${MIN_MACOS_VERSION}" \
         -o "${BUILD_DIR}/${APP_NAME}_${arch}" \
@@ -235,11 +275,13 @@ fi
 # NSAllowsArbitraryLoads and permitting cleartext everywhere.
 
 ATS_BLOCK=""
-if [[ "${BOT_URL}" == http://* ]]; then
-    BOT_HOST="${BOT_URL#http://}"
-    BOT_HOST="${BOT_HOST%%/*}"   # strip path
-    BOT_HOST="${BOT_HOST##*@}"   # strip userinfo
-    BOT_HOST="${BOT_HOST%%:*}"   # strip port (IPv6 literals are not supported)
+if [[ "${BOT_URL}" == [Hh][Tt][Tt][Pp]://* ]]; then
+    BOT_HOST="${BOT_URL#*://}"
+    BOT_HOST="${BOT_HOST%%[/?#]*}"   # strip path, query and fragment
+    BOT_HOST="${BOT_HOST##*@}"       # strip userinfo
+    BOT_HOST="${BOT_HOST%%:*}"       # strip port (IPv6 literals are not supported)
+    # Apple requires the host to be lowercase here.
+    BOT_HOST="$(printf '%s' "${BOT_HOST}" | tr '[:upper:]' '[:lower:]')"
 
     echo ""
     echo "       WARNING: BOT_URL is plaintext http://. Chat transcripts will"
@@ -417,8 +459,34 @@ else
     PKG_TARGET="${PKG_OUTPUT}"
 fi
 
+# By default the installer looks for any copy of the app already on the Mac, by
+# bundle identifier, and updates that one wherever it lives. Someone who dragged
+# the app to their Desktop, or opened the copy in build/, would get it "installed"
+# there while the LaunchAgent looks in /Applications. Always install in place.
+cat > "${COMPONENT_PLIST}" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+    <dict>
+        <key>BundleHasStrictIdentifier</key>
+        <true/>
+        <key>BundleIsRelocatable</key>
+        <false/>
+        <key>BundleIsVersionChecked</key>
+        <true/>
+        <key>BundleOverwriteAction</key>
+        <string>upgrade</string>
+        <key>RootRelativeBundlePath</key>
+        <string>${INSTALL_PATH#/}/${APP_NAME}.app</string>
+    </dict>
+</array>
+</plist>
+PLIST
+
 pkgbuild \
     --root "${PAYLOAD_DIR}" \
+    --component-plist "${COMPONENT_PLIST}" \
     --identifier "${APP_IDENTIFIER}" \
     --version "${APP_VERSION}" \
     --scripts "${SCRIPTS_DIR}" \
