@@ -8,8 +8,8 @@
 #     cp config.sh.example config.sh
 #
 # config.sh is gitignored, so your internal bot URL never lands in the repo.
-# The build script, uninstall script, and Jamf extension attribute all read
-# from it: change once, apply everywhere.
+# The build and uninstall scripts read from it. jamf/ea_version.sh can't, since
+# it runs on its own inside Jamf, so set APP_IDENTIFIER there by hand.
 # =============================================================================
 
 # --- Required ----------------------------------------------------------------
@@ -25,7 +25,8 @@ BOT_URL="https://your-chatbot-url.example.com/"
 # What users see in the menu bar tooltip, popover title and About dialog
 APP_DISPLAY_NAME="My IT Bot"
 
-# Internal app name (no spaces — used for the binary, .app bundle, process name)
+# Internal app name, used for the binary, .app bundle and process name.
+# Letters, digits, dots, dashes and underscores only, same for the two below.
 APP_NAME="MenuBarBot"
 
 # macOS bundle identifier (reverse-DNS style, must be unique to your org)

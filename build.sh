@@ -74,22 +74,38 @@ for var in BOT_URL APP_DISPLAY_NAME APP_NAME APP_IDENTIFIER APP_VERSION; do
         echo "ERROR: ${var} is not set in config.sh"
         exit 1
     fi
-    # A newline would break the generated Swift literal and the plist.
-    if [[ "${!var}" == *$'\n'* ]]; then
-        echo "ERROR: ${var} in config.sh must not contain a newline"
+done
+
+# A line break or other control character would break the generated Swift
+# literals and plists.
+for var in BOT_URL APP_DISPLAY_NAME APP_NAME APP_IDENTIFIER APP_VERSION APP_COPYRIGHT; do
+    if [[ "${!var:-}" == *[[:cntrl:]]* ]]; then
+        echo "ERROR: ${var} in config.sh must be a single line of plain text"
         exit 1
     fi
 done
+
+# Without a scheme the app builds fine and then can't load anything.
+URL_PATTERN='^[Hh][Tt][Tt][Pp][Ss]?://[^/?#[:space:]]+[^[:space:]]*$'
+if [[ ! "${BOT_URL}" =~ ${URL_PATTERN} ]]; then
+    echo "ERROR: BOT_URL must be a full http:// or https:// address with no spaces"
+    echo "       (got '${BOT_URL}')"
+    exit 1
+fi
 
 if [[ "${BOT_URL}" == *"example.com"* ]]; then
     echo "ERROR: You need to set BOT_URL in config.sh to your actual chatbot URL."
     exit 1
 fi
 
-if [[ "${APP_NAME}" == *" "* ]]; then
-    echo "ERROR: APP_NAME must not contain spaces (it is the binary and process name)."
-    exit 1
-fi
+# These end up in file paths and in install scripts that run as root.
+for var in APP_NAME APP_IDENTIFIER APP_VERSION; do
+    if [[ ! "${!var}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+        echo "ERROR: ${var} can only use letters, digits, dots, dashes and underscores"
+        echo "       (got '${!var}'). Use APP_DISPLAY_NAME for the name people see."
+        exit 1
+    fi
+done
 
 # --- Defaults for optional values -------------------------------------------
 
@@ -144,6 +160,7 @@ LAUNCH_AGENT_LABEL="${APP_IDENTIFIER}.launcher"
 LAUNCH_AGENT_DIR="${PAYLOAD_DIR}/Library/LaunchAgents"
 LAUNCH_AGENT_PLIST="${LAUNCH_AGENT_DIR}/${LAUNCH_AGENT_LABEL}.plist"
 
+COMPONENT_PLIST="${BUILD_DIR}/component.plist"
 PKG_OUTPUT="${BUILD_DIR}/${APP_NAME}-${APP_VERSION}.pkg"
 
 echo "============================================"
@@ -258,11 +275,13 @@ fi
 # NSAllowsArbitraryLoads and permitting cleartext everywhere.
 
 ATS_BLOCK=""
-if [[ "${BOT_URL}" == http://* ]]; then
-    BOT_HOST="${BOT_URL#http://}"
-    BOT_HOST="${BOT_HOST%%/*}"   # strip path
-    BOT_HOST="${BOT_HOST##*@}"   # strip userinfo
-    BOT_HOST="${BOT_HOST%%:*}"   # strip port (IPv6 literals are not supported)
+if [[ "${BOT_URL}" == [Hh][Tt][Tt][Pp]://* ]]; then
+    BOT_HOST="${BOT_URL#*://}"
+    BOT_HOST="${BOT_HOST%%[/?#]*}"   # strip path, query and fragment
+    BOT_HOST="${BOT_HOST##*@}"       # strip userinfo
+    BOT_HOST="${BOT_HOST%%:*}"       # strip port (IPv6 literals are not supported)
+    # Apple requires the host to be lowercase here.
+    BOT_HOST="$(printf '%s' "${BOT_HOST}" | tr '[:upper:]' '[:lower:]')"
 
     echo ""
     echo "       WARNING: BOT_URL is plaintext http://. Chat transcripts will"
@@ -440,8 +459,34 @@ else
     PKG_TARGET="${PKG_OUTPUT}"
 fi
 
+# By default the installer looks for any copy of the app already on the Mac, by
+# bundle identifier, and updates that one wherever it lives. Someone who dragged
+# the app to their Desktop, or opened the copy in build/, would get it "installed"
+# there while the LaunchAgent looks in /Applications. Always install in place.
+cat > "${COMPONENT_PLIST}" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+    <dict>
+        <key>BundleHasStrictIdentifier</key>
+        <true/>
+        <key>BundleIsRelocatable</key>
+        <false/>
+        <key>BundleIsVersionChecked</key>
+        <true/>
+        <key>BundleOverwriteAction</key>
+        <string>upgrade</string>
+        <key>RootRelativeBundlePath</key>
+        <string>${INSTALL_PATH#/}/${APP_NAME}.app</string>
+    </dict>
+</array>
+</plist>
+PLIST
+
 pkgbuild \
     --root "${PAYLOAD_DIR}" \
+    --component-plist "${COMPONENT_PLIST}" \
     --identifier "${APP_IDENTIFIER}" \
     --version "${APP_VERSION}" \
     --scripts "${SCRIPTS_DIR}" \

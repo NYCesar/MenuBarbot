@@ -65,7 +65,7 @@ sudo installer -pkg build/MenuBarBot-1.0.pkg -target /
 
 ## Configuration
 
-All configuration lives in `config.sh`. Edit once, and the build script, uninstall script, and all packaging pick it up automatically.
+All configuration lives in `config.sh`. Edit once, and the build script, uninstall script, and all packaging pick it up automatically. The one exception is the Jamf extension attribute, which runs on its own inside Jamf and needs `APP_IDENTIFIER` set by hand (see below).
 
 ### Required
 
@@ -73,7 +73,7 @@ All configuration lives in `config.sh`. Edit once, and the build script, uninsta
 |---|---|---|
 | `BOT_URL` | The URL your chatbot is hosted at | `https://mybot.zapier.app/` |
 | `APP_DISPLAY_NAME` | Name shown in the popover title, tooltip and About dialog | `My IT Bot` |
-| `APP_NAME` | Internal name (no spaces) — used for the binary and .app bundle | `MyITBot` |
+| `APP_NAME` | Internal name, used for the binary and .app bundle. Letters, digits, dots, dashes and underscores only | `MyITBot` |
 | `APP_IDENTIFIER` | macOS bundle identifier | `com.yourcompany.itbot` |
 | `APP_VERSION` | Version string | `1.0` |
 
@@ -157,7 +157,7 @@ The build script will automatically detect `AppIcon.iconset/` and compile it int
 
 ## Deploying with Jamf Pro
 
-The build script outputs a `.pkg` file that's ready to upload to Jamf.
+The build script outputs a `.pkg` file that's ready to upload to Jamf. It always installs to `/Applications`, even if there's another copy of the app somewhere else on the Mac.
 
 ### Upload the package
 
@@ -202,7 +202,7 @@ In your policy, go to the **Self Service** tab and enable "Make available in Sel
    - Parameter 4: Your `APP_NAME` (e.g., `MyITBot`)
    - Parameter 5: Your `APP_IDENTIFIER` (e.g., `com.yourcompany.itbot`)
 
-The uninstaller removes the app and LaunchAgent, forgets the installer receipt with `pkgutil --forget` (so receipt-based Smart Groups stop reporting the machine as installed), and clears the per-user WebKit caches the app leaves behind.
+The uninstaller removes the app and LaunchAgent, forgets the installer receipt with `pkgutil --forget` (so receipt-based Smart Groups stop reporting the machine as installed), and clears the per-user WebKit caches the app leaves behind. If a name is missing or something can't be removed, it exits with an error, so the policy shows up as failed in Jamf instead of quietly passing.
 
 ## Project Structure
 

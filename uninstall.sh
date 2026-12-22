@@ -27,6 +27,21 @@ else
     APP_IDENTIFIER="${5:-com.example.menubarbot}"
 fi
 
+# These two become paths that get deleted as root, for every user on the Mac. If
+# one were blank, "Library/Caches/${APP_IDENTIFIER}" would mean the whole Caches
+# folder, so stop unless both look like real names.
+for var in APP_NAME APP_IDENTIFIER; do
+    if [[ ! "${!var:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+        echo "ERROR: ${var} is blank or not a valid name (got '${!var:-}'). Nothing was removed." >&2
+        exit 1
+    fi
+done
+
+if [[ "$(id -u)" -ne 0 ]]; then
+    echo "ERROR: Run this with sudo. Nothing was removed." >&2
+    exit 1
+fi
+
 APP_PATH="/Applications/${APP_NAME}.app"
 LAUNCH_AGENT_LABEL="${APP_IDENTIFIER}.launcher"
 LAUNCH_AGENT_PLIST="/Library/LaunchAgents/${LAUNCH_AGENT_LABEL}.plist"
@@ -83,6 +98,12 @@ for USER_HOME in /Users/*; do
     rm -f  "${USER_HOME}/Library/Preferences/${APP_IDENTIFIER}.plist"
 done
 echo "Removed per-user application data"
+
+# Jamf goes by the exit code, so don't report success if something is still there.
+if [[ -e "${APP_PATH}" || -e "${LAUNCH_AGENT_PLIST}" ]]; then
+    echo "ERROR: ${APP_NAME} could not be removed completely." >&2
+    exit 1
+fi
 
 echo "${APP_NAME} uninstalled successfully."
 exit 0
